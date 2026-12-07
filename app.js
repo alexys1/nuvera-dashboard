@@ -1356,7 +1356,7 @@ function settingsSkeleton() {
         <input type="text" id="apiBaseInput" value="${esc(API_BASE)}">
       </div>
       <button class="btn" id="apiBaseSave">Guardar y recargar</button>
-      <div class="stat-note" style="margin-top:8px;">También podés pasar <code>?api=https://tu-url</code> en la URL — se guarda solo para este navegador.</div>
+      <div class="stat-note" style="margin-top:8px;">La URL se actualiza sola desde la PC cada vez que arranca el túnel.</div>
     </div>
     <div class="card">
       <div class="card-title">📝 Borradores Binance Square</div>

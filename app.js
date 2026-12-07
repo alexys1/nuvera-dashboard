@@ -9,41 +9,52 @@
 // frameworks, sin build step (se sirve tal cual desde GitHub Pages).
 
 // ---------- Config / API base ----------
-const DEFAULT_API_BASE = 'https://picks-whom-hoping-workout.trycloudflare.com';
-function resolveApiBase() {
-  const url = new URL(window.location.href);
-  const fromQuery = url.searchParams.get('api');
-  if (fromQuery) {
-    localStorage.setItem('nuvera_api', fromQuery);
-    return fromQuery;
-  }
-  return localStorage.getItem('nuvera_api') || DEFAULT_API_BASE;
-}
-let API_BASE = resolveApiBase();
+// El quick tunnel cambia de URL en cada arranque; la PC la publica en
+// api-url.json (ver nuvera-trading-bot/scripts/tunnel.js). No se acepta la URL
+// por parámetro: un enlace ajeno podría llevarse la clave de acceso.
+let API_BASE = localStorage.getItem('nuvera_api') || '';
 
-// El quick tunnel de Cloudflare cambia de URL en cada reinicio del servidor.
-// El servidor publica la URL vigente en api-url.json (ver
-// nuvera-trading-bot/scripts/publish-tunnel-url.sh), así que acá se prueba
-// en orden: la guardada/por defecto, y si no responde, la publicada. La web
-// se recupera sola, sin editar nada a mano.
-async function apiResponde(base) {
-  try {
-    const res = await fetch(`${base}/api/status`, { signal: AbortSignal.timeout(5000) });
-    return res.ok;
-  } catch (e) {
-    return false;
-  }
+// La API exige x-api-key. La clave se pide una vez y queda en este navegador;
+// nunca va en el repo.
+const authHeaders = () => ({ 'x-api-key': localStorage.getItem('nuvera_key') || '' });
+
+function pedirClave(rechazada) {
+  return new Promise((resolve) => {
+    const capa = document.createElement('div');
+    capa.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#0b0e11;display:flex;align-items:center;justify-content:center;padding:20px';
+    capa.innerHTML = `<form style="width:100%;max-width:360px;color:#eaecef;display:flex;flex-direction:column;gap:12px">
+      <label for="claveInput">${rechazada ? 'Clave incorrecta. Intenta de nuevo' : 'Clave de acceso'}</label>
+      <input id="claveInput" type="password" autocomplete="current-password" required style="padding:10px">
+      <button type="submit" style="padding:10px;cursor:pointer">Entrar</button></form>`;
+    capa.querySelector('form').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      localStorage.setItem('nuvera_key', capa.querySelector('input').value.trim());
+      capa.remove();
+      resolve();
+    });
+    document.body.appendChild(capa);
+  });
 }
+
 const apiReady = (async () => {
-  if (await apiResponde(API_BASE)) return;
   try {
     const res = await fetch(`api-url.json?t=${Date.now()}`, { cache: 'no-store' });
     const { api } = await res.json();
-    if (api && api !== API_BASE && await apiResponde(api)) {
+    if (api) {
       API_BASE = api;
-      try { localStorage.setItem('nuvera_api', api); } catch (e) { /* sin storage */ }
+      localStorage.setItem('nuvera_api', api);
     }
-  } catch (e) { /* sin api-url.json todavía */ }
+  } catch (e) { /* sin api-url.json: se usa la guardada */ }
+  for (;;) {
+    let status;
+    try {
+      status = (await fetch(`${API_BASE}/api/status`, { headers: authHeaders(), signal: AbortSignal.timeout(8000) })).status;
+    } catch (e) {
+      return; // API caída: cada página muestra su propio error
+    }
+    if (status !== 401) return;
+    await pedirClave(Boolean(localStorage.getItem('nuvera_key')));
+  }
 })();
 
 const $ = (id) => document.getElementById(id);
@@ -106,7 +117,7 @@ async function fetchJson(path, { force = false } = {}) {
   if (!force && cached && Date.now() - cached.fetchedAt < ttl) return cached.data;
 
   await apiReady;
-  const res = await fetch(`${API_BASE}${path}`);
+  const res = await fetch(`${API_BASE}${path}`, { headers: authHeaders() });
   if (!res.ok) throw new Error(`${path} -> HTTP ${res.status}`);
   const data = await res.json();
   cache.set(path, { data, fetchedAt: Date.now() });
